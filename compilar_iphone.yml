@@ -1,0 +1,59 @@
+# Compila la app para iPhone en un Mac de GitHub (gratis) y deja el .ipa
+# para descargarlo e instalarlo desde Windows con Sideloadly.
+name: Compilar iPhone (.ipa)
+
+on:
+  workflow_dispatch: # botón "Run workflow" en la pestaña Actions
+  push:
+    branches: [main]
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # Las claves de EMT no se suben al repositorio: se crean aquí
+      # a partir de los "secrets" del repositorio.
+      - name: Crear lib/config/emt_keys.dart
+        env:
+          EMT_CLIENT_ID: ${{ secrets.EMT_CLIENT_ID }}
+          EMT_PASSKEY: ${{ secrets.EMT_PASSKEY }}
+          EMT_EMAIL: ${{ secrets.EMT_EMAIL }}
+          EMT_PASSWORD: ${{ secrets.EMT_PASSWORD }}
+        run: |
+          mkdir -p lib/config
+          cat > lib/config/emt_keys.dart <<DART
+          class EmtKeys {
+            static const clientId = '${EMT_CLIENT_ID}';
+            static const passKey = '${EMT_PASSKEY}';
+            static const email = '${EMT_EMAIL}';
+            static const password = '${EMT_PASSWORD}';
+            static bool get hasClientKey => clientId.isNotEmpty && passKey.isNotEmpty;
+            static bool get hasEmail => email.isNotEmpty && password.isNotEmpty;
+            static bool get configured => hasClientKey || hasEmail;
+          }
+          DART
+
+      - run: flutter pub get
+
+      - name: Compilar sin firmar
+        run: flutter build ios --release --no-codesign
+
+      - name: Empaquetar .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr BusATiempo.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BusATiempo-ipa
+          path: BusATiempo.ipa
+          retention-days: 14
